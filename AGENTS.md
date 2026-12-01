@@ -61,17 +61,27 @@ upstream). Adding a subset or weight means adding the file AND its
 `@font-face` in `src/index.css`; nothing about fonts is configured anywhere
 else.
 
-### Pricing (single source of truth — JAR-660)
+### Pricing (runtime feed, Stripe mirror — JAR-660, JAR-4286)
 
-The only place this site knows what anything costs is `src/app/data/pricing.ts`,
-which mirrors Stripe (the org account `acct_1ToBJsPDaNqc0Lek`; there is no
-separate sandbox account — test and live are modes of that one account, and a
-`lookup_key` is per-account-and-mode, so at live launch the catalogue is
-re-minted in live mode under the same account and the pin does not move —
-keyed by the same
-`lookup_key` the backend resolves at checkout). The `lint:prices` guard fails
-CI when the site and Stripe disagree; `check-prices.mjs` also fails when a
-dollar amount reappears as a literal in a component.
+`/pricing` renders its amounts from `/prices.json`, which core serves and this
+site answers from its own nginx cache (JAR-4285): a price change in Stripe
+reaches the page with no release. `src/app/data/pricesFeed.mjs` is the only
+reader of that body, and it treats the body as untrusted — an allow-list derived
+from `PRICES`, integer cents, `usd`, a known interval, no unknown fields — and
+returns null on anything else. On any failure (a miss, a 503, the SPA's
+`index.html`, a schema drift) the page shows the plans with no amounts and says
+so; it never falls back to a typed price. Its contract tests run in
+`npm run test:scripts`.
+
+`src/app/data/pricing.ts` remains the site's Stripe mirror (the org account
+`acct_1ToBJsPDaNqc0Lek`; there is no separate sandbox account — test and live are
+modes of that one account, and a `lookup_key` is per-account-and-mode, so at live
+launch the catalogue is re-minted in live mode under the same account and the pin
+does not move) and the shared lookup-key contract: `PriceLookupKey`, `PRICES`,
+`contracts/stripe-lookup-keys.json`. The page derives its feed allow-list from
+`PRICES`, so the contract and the page cannot name different catalogues. The
+`lint:prices` guard fails CI when the mirror and Stripe disagree; `check-prices.mjs`
+also fails when a dollar amount reappears as a literal in a component.
 
 The November Early Access offer is fully retired. The page stopped rendering it on
 2026-12-01T07:59Z, when core went GA and annual checkout returned to the regular $99
@@ -84,9 +94,12 @@ lint:no-nov-offer`) is the gate that keeps it that way: it fails when any offer 
 reappears in the pricing page or in any component under `src/app/pages` and
 `src/app/components`, and it pins the Annual and Monthly cadence wiring, the Join CTA's
 plan key and the badge being derived rather than typed. The Stripe reconciliation
-(`lint:prices`) needs only **Prices: Read** now — there is no coupon left to fetch.
+(`lint:prices`) needs only **Prices: Read** now — there is no coupon left to fetch. Amounts come from `/prices.json`, never a typed price (JAR-4286).
 
 **Changing a price or adding a plan (runbook):**
+0. An amount-only change needs no deploy here: core's `/prices.json` is what the
+   page renders, so a Stripe edit reaches the page through the feed. The mirror
+   below still has to be regenerated, because it is the contract the guards check.
 1. Edit/create the price in the Stripe dashboard (test mode; same lookup_key
    in live mode at launch).
 2. `STRIPE_READ_API_KEY=rk_test_... npm run sync:prices` — regenerates the

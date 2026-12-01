@@ -36,21 +36,32 @@ function test(name, fn) {
   }
 }
 
-// A regular Annual card: both cadences wired to their own lookup keys, a derived
-// badge, and a Join CTA carrying the selected key. Holds none of the offer
-// artifacts, so the guard must pass it.
-const REGULAR = `import { useState } from 'react';
-import { priceOf, periodOf, annualSavingPercent } from '../data/pricing';
+// A regular Annual card: both cadences wired to their own lookup keys, prices
+// read from the runtime feed, a derived badge, and a Join CTA carrying the
+// selected key. Holds none of the offer artifacts, so the guard must pass it.
+const REGULAR = `import { useEffect, useMemo, useState } from 'react';
+import { parsePricesFeed, formatMoney as money, savingPercent as savingPct } from '../data/pricesFeed';
+import { PRICES, type PriceLookupKey } from '../data/pricing';
 import { appJoinUrl } from '../data/appLink';
 
+const ANNUAL: PriceLookupKey = 'jt_explore_annual';
+const MONTHLY: PriceLookupKey = 'jt_explore_monthly';
+const ALLOWED_KEYS: Set<string> = new Set(Object.keys(PRICES));
+
 const CADENCES = [
-  { key: 'annual', label: 'Annual', lookupKey: 'jt_explore_annual', best: true },
-  { key: 'monthly', label: 'Monthly', lookupKey: 'jt_explore_monthly' },
+  { key: 'annual', label: 'Annual', lookupKey: ANNUAL, best: true },
+  { key: 'monthly', label: 'Monthly', lookupKey: MONTHLY },
 ];
-// The badge is the regular annual saving, derived from PRICES.
-const BADGE_PCT = annualSavingPercent();
 
 export function PricingPage() {
+  const [feed, setFeed] = useState(null);
+  useEffect(() => {
+    fetch('/prices.json', { credentials: 'omit' }).then((r) => r.json()).then(setFeed);
+  }, []);
+  const byKey = useMemo(() => new Map((feed?.plans ?? []).map((p) => [p.lookupKey, p])), [feed]);
+  const annual = byKey.get(ANNUAL);
+  const monthly = byKey.get(MONTHLY);
+  const badgePct = annual ? savingPct(annual.amountCents, monthly?.amountCents) : null;
   const [cadenceKey] = useState('annual');
   const cadence = CADENCES.find((c) => c.key === cadenceKey) ?? CADENCES[0];
   return (
@@ -58,7 +69,7 @@ export function PricingPage() {
       <h2>Explore</h2>
       {CADENCES.map((option) => (
         <button key={option.key}>
-          {option.label} Save {BADGE_PCT}% {priceOf(option.lookupKey)}/{periodOf(option.lookupKey)}
+          {option.label} Save {badgePct}% {option.lookupKey}
         </button>
       ))}
       <a href={appJoinUrl(cadence.lookupKey)}>Start planning</a>
@@ -157,13 +168,16 @@ test('fails a page that no longer shows the Annual card (not vacuous)', () => {
 });
 
 test('fails a page whose annual cadence sells the monthly price', () => {
-  const page = REGULAR.replace(`lookupKey: 'jt_explore_annual'`, `lookupKey: 'jt_explore_monthly'`);
+  const page = REGULAR.replace(`{ key: 'annual', label: 'Annual', lookupKey: ANNUAL`, `{ key: 'annual', label: 'Annual', lookupKey: MONTHLY`);
   const code = run({ page });
   if (code === 0) throw new Error('expected failure on a mis-wired annual cadence, guard passed');
 });
 
 test('fails a page whose badge is typed rather than derived', () => {
-  const page = REGULAR.replace('const BADGE_PCT = annualSavingPercent();', 'const BADGE_PCT = 31;');
+  const page = REGULAR.replace(
+    'const badgePct = annual ? savingPct(annual.amountCents, monthly?.amountCents) : null;',
+    'const badgePct = 31;',
+  );
   const code = run({ page });
   if (code === 0) throw new Error('expected failure on a typed badge, guard passed');
 });
