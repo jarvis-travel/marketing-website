@@ -61,17 +61,27 @@ upstream). Adding a subset or weight means adding the file AND its
 `@font-face` in `src/index.css`; nothing about fonts is configured anywhere
 else.
 
-### Pricing (single source of truth — JAR-660)
+### Pricing (runtime feed, Stripe mirror — JAR-660, JAR-4286)
 
-The only place this site knows what anything costs is `src/app/data/pricing.ts`,
-which mirrors Stripe (the org account `acct_1ToBJsPDaNqc0Lek`; there is no
-separate sandbox account — test and live are modes of that one account, and a
-`lookup_key` is per-account-and-mode, so at live launch the catalogue is
-re-minted in live mode under the same account and the pin does not move —
-keyed by the same
-`lookup_key` the backend resolves at checkout). The `lint:prices` guard fails
-CI when the site and Stripe disagree; `check-prices.mjs` also fails when a
-dollar amount reappears as a literal in a component.
+`/pricing` renders its amounts from `/prices.json`, which core serves and this
+site answers from its own nginx cache (JAR-4285): a price change in Stripe
+reaches the page with no release. `src/app/data/pricesFeed.mjs` is the only
+reader of that body, and it treats the body as untrusted — an allow-list derived
+from `PRICES`, integer cents, `usd`, a known interval, no unknown fields — and
+returns null on anything else. On any failure (a miss, a 503, the SPA's
+`index.html`, a schema drift) the page shows the plans with no amounts and says
+so; it never falls back to a typed price. Its contract tests run in
+`npm run test:scripts`.
+
+`src/app/data/pricing.ts` remains the site's Stripe mirror (the org account
+`acct_1ToBJsPDaNqc0Lek`; there is no separate sandbox account — test and live are
+modes of that one account, and a `lookup_key` is per-account-and-mode, so at live
+launch the catalogue is re-minted in live mode under the same account and the pin
+does not move) and the shared lookup-key contract: `PriceLookupKey`, `PRICES`,
+`contracts/stripe-lookup-keys.json`. The page derives its feed allow-list from
+`PRICES`, so the contract and the page cannot name different catalogues. The
+`lint:prices` guard fails CI when the mirror and Stripe disagree; `check-prices.mjs`
+also fails when a dollar amount reappears as a literal in a component.
 
 The Early Access coupon (`ea_annual_30off`) is mirrored the same way, in its own
 generated block in `pricing.ts`. **Nothing on the site renders it.** The November
@@ -80,9 +90,10 @@ returned to the regular $99 (JAR-4810): `/pricing` shows the regular catalogue �
 Explore Annual $99/year with the derived 31% badge, no struck price, no first-year
 line, no end date. `scripts/check-no-nov-offer.mjs` (`npm run lint:no-nov-offer`)
 is that gate. It fails when any offer artifact reappears in the pricing page or in
-any component under `src/app/pages` and `src/app/components`, and it pins the
-Annual and Monthly cadence wiring, the Join CTA's plan key and the badge being
-derived rather than typed. `pricing.ts` is exempt on purpose: the nov2026 Price,
+any component under `src/app/pages` and `src/app/components`, and it pins what
+makes the card the card: the Annual and Monthly lookup keys, the cadence wiring,
+the Join CTA's plan key, the badge derived from the amounts rather than typed, and
+`/prices.json` as the amount source. `pricing.ts` is exempt on purpose: the nov2026 Price,
 the coupon and `EARLY_ACCESS_LOOKUP_KEY` stay there until JAR-4812 retires them in
 Stripe. The guard reads `/v1/coupons/<id>` with the id from `pricing.ts`, so every
 key it runs with (`STRIPE_READ_API_KEY`, `STRIPE_LIVE_READ_API_KEY`) needs
@@ -92,6 +103,9 @@ deploys alike, rather than skipping the coupon. Which plan the coupon applied to
 hand as `EARLY_ACCESS_LOOKUP_KEY`.
 
 **Changing a price or adding a plan (runbook):**
+0. An amount-only change needs no deploy here: core's `/prices.json` is what the
+   page renders, so a Stripe edit reaches the page through the feed. The mirror
+   below still has to be regenerated, because it is the contract the guards check.
 1. Edit/create the price in the Stripe dashboard (test mode; same lookup_key
    in live mode at launch).
 2. `STRIPE_READ_API_KEY=rk_test_... npm run sync:prices` — regenerates the
