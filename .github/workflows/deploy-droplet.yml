@@ -74,6 +74,11 @@ jobs:
       # JAR-1165: same gate as pr-checks, on the droplet shipping path.
       - name: Fonts are self-hosted (no third-party font CDN)
         run: npm run lint:fonts
+      # JAR-4810: the November offer was retired from the page while checkout
+      # charged the regular price; this is the surface customers read, so the
+      # content gate runs again immediately before shipping.
+      - name: Retired November offer stays off the pricing page (JAR-4810)
+        run: npm run lint:no-nov-offer
       # JAR-1879: the emails hot-link their images from the apex, which this
       # site is about to take over. Ship without them and 88 templates lose
       # their masthead at once.
