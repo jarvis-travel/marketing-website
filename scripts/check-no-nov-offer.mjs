@@ -25,10 +25,10 @@
 // test:scripts and CI. This mirrors that shape (same CLI/import split, same
 // fail-closed posture, exit 1 on any violation).
 //
-// src/app/data/pricing.ts is EXEMPT and must stay so: the nov2026 Price, the
-// ea_annual_30off coupon and EARLY_ACCESS_LOOKUP_KEY live there until JAR-4812
-// retires them in Stripe, and `check-prices.mjs` reconciles them. This guard
-// forbids the offer on anything the page renders, never in the data contract.
+// src/app/data/pricing.ts is EXEMPT and must stay so: it is the generated data
+// contract (the PRICES block), reconciled with Stripe by `check-prices.mjs`.
+// This guard forbids the offer on anything the page renders, never in the data
+// contract.
 
 import { readFileSync, readdirSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { join, extname, sep } from 'node:path';
