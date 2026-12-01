@@ -10,13 +10,18 @@
 // Each case writes a throwaway repo skeleton and runs the guard against it via
 // its CLI — the same entry point CI uses. The last case runs the guard against
 // this repository, so the real pricing page is pinned too.
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const GUARD = new URL('../check-no-nov-offer.mjs', import.meta.url).pathname;
-const REPO = new URL('../../', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: a checkout path with a space in it is
+// percent-encoded by `pathname`, execFileSync then fails ENOENT, and its status
+// of 1 is exactly what every "must fail" case below asserts — six negative cases
+// would pass without the guard ever running.
+const GUARD = fileURLToPath(new URL('../check-no-nov-offer.mjs', import.meta.url));
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
 let passed = 0;
 let failed = 0;
@@ -112,6 +117,7 @@ for (const [name, marker] of [
   ['a cadence offerKey', `{cadence.offerKey}`],
   ['the "Ends Nov 30" end date', '<p>Ends Nov 30.</p>'],
   ['a non-November end date', '<p>Ends December 1.</p>'],
+  ['the renewal sentence', '<p>Then $59.99 per year until you cancel.</p>'],
   ['"first year" prose', '<p>First year $29, then $59.</p>'],
   ['a typed 58% badge', '<span>Save 58% less</span>'],
   ['a struck <s> price', `<s>{priceOf('jt_explore_annual')}</s>`],
@@ -179,6 +185,41 @@ test('fails a repo with nothing to scan (not vacuous)', () => {
     if (run({ cwd: empty }) === 0) throw new Error('expected failure with no source at all, guard passed');
   } finally {
     rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test('refuses (non-zero) when the page it watches is missing', () => {
+  // A rename or a move must not read as "nothing to report", and the exit status
+  // must not be a pass: the guard names the absent page instead of dying on a
+  // raw ENOENT or, worse, returning an empty problem list.
+  const dir = mkdtempSync(join(tmpdir(), 'nov-offer-moved-'));
+  try {
+    mkdirSync(join(dir, 'src/app/pages'), { recursive: true });
+    if (run({ cwd: dir }) === 0) throw new Error('expected failure with no pricing page, guard passed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fails when invoked through a symlink (a green check that read no file)', () => {
+  // `import.meta.url` is the resolved realpath; comparing it to a URL built from
+  // argv[1] matched nothing through a symlink, so the guard dispatched no check
+  // and exited 0 on a page carrying the whole retired offer.
+  const dir = mkdtempSync(join(tmpdir(), 'nov-offer-link-'));
+  try {
+    mkdirSync(join(dir, 'src/app/pages'), { recursive: true });
+    writeFileSync(join(dir, 'src/app/pages/PricingPage.tsx'), inject('<p>Ends Nov 30.</p>'));
+    const link = join(dir, 'guard-link.mjs');
+    symlinkSync(GUARD, link);
+    let code = 0;
+    try {
+      execFileSync('node', [link], { cwd: dir, stdio: 'pipe' });
+    } catch (e) {
+      code = e.status ?? 1;
+    }
+    if (code === 0) throw new Error('expected failure through a symlink, guard passed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

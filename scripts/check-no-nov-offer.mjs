@@ -30,9 +30,9 @@
 // retires them in Stripe, and `check-prices.mjs` reconciles them. This guard
 // forbids the offer on anything the page renders, never in the data contract.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { join, extname, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = join(import.meta.dirname, '..');
 const PAGE = 'src/app/pages/PricingPage.tsx';
@@ -59,6 +59,7 @@ const OFFER_MARKERS = [
   // Any end date, not just Nov 30: the next dated offer must not sail through the
   // guard that was written to stop this class of defect.
   [/Ends\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*\d/i, 'an offer end date ("Ends Nov 30") is back'],
+  [/until you cancel/i, 'the renewal sentence ("Then $X per year until you cancel") is back'],
   [/58\s*(?:%|percent)/i, 'the offer badge percentage (58%) is back — the badge must be derived, not typed'],
 ];
 
@@ -130,6 +131,12 @@ function sourceFiles(root, dir) {
 
 export function checkNoNovOffer(root = ROOT) {
   const problems = [];
+  const pagePath = join(root, PAGE);
+  // Fail closed BY NAME when the page this guard watches is not there: a rename
+  // or a move must never read as "nothing to report".
+  if (!existsSync(pagePath)) {
+    return [`${PAGE}: missing — the pricing page this guard watches is gone (moved or renamed?), so nothing was checked`];
+  }
   const scanned = new Set();
   for (const dir of SCAN_DIRS) {
     for (const rel of sourceFiles(root, dir)) {
@@ -149,17 +156,39 @@ export function checkNoNovOffer(root = ROOT) {
     return problems;
   }
 
-  const page = readFileSync(join(root, PAGE), 'utf8');
+  const page = readFileSync(pagePath, 'utf8');
   for (const [re, missing] of PRESENT) {
     if (!re.test(page)) problems.push(`${PAGE}: cannot find ${missing}`);
   }
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * True when this module IS the process's entry point. Compares REAL paths on both
+ * sides: `import.meta.url` is already resolved, so comparing it against
+ * `pathToFileURL(argv[1])` made an invocation through a symlink match nothing and
+ * dispatch no guard at all — a green check that read no file.
+ */
+function invokedDirectly() {
+  if (!process.argv[1]) return false; // `node -e "import('./...')"`, a test import
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   // Reads from the working directory so a contract test can aim it at a fixture
   // repo; the workflow runs from the repo root, which is the same thing.
-  const problems = checkNoNovOffer(process.cwd());
+  const cwd = process.cwd();
+  // The one failure a caller cannot act on from the problem list: refuse loudly,
+  // with its own status, the way the sibling guards do for an absent input.
+  if (!existsSync(join(cwd, PAGE))) {
+    console.error(`no-nov-offer: ${PAGE} does not exist under ${cwd} — refusing to report a pass on a page it never read.`);
+    process.exit(2);
+  }
+  const problems = checkNoNovOffer(cwd);
   for (const p of problems) console.error(`  ${p}`);
   console.log(problems.length ? `\n${problems.length} problem(s)` : 'pricing page OK: the retired November offer is gone — no struck price, first-year line, end date or 58% badge');
   process.exit(problems.length ? 1 : 0);
