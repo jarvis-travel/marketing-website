@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // Contract test for the retired-offer guard (JAR-4810). An unexecuted guard
-// certifies nothing (the pricing-CTA guard sat un-run for months), so this
-// proves the guard both passes the regular catalogue and fails on every
-// offer artifact it claims to catch.
+// certifies nothing (the pricing-CTA guard sat un-run for months), and a guard
+// whose cases all pass against the broken version proves nothing either — so
+// this both passes the regular catalogue and fails on every artifact the guard
+// claims to catch, including the shapes that got past its first draft (a struck
+// `<s>` price, plain "first year" prose, a non-November end date, the offer moved
+// into a component of its own).
 //
-// Each case writes a throwaway PricingPage.tsx and runs the guard against it via
-// its CLI — the same entry point CI uses.
+// Each case writes a throwaway repo skeleton and runs the guard against it via
+// its CLI — the same entry point CI uses. The last case runs the guard against
+// this repository, so the real pricing page is pinned too.
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 
 const GUARD = new URL('../check-no-nov-offer.mjs', import.meta.url).pathname;
+const REPO = new URL('../../', import.meta.url).pathname;
 
 let passed = 0;
 let failed = 0;
@@ -26,26 +31,56 @@ function test(name, fn) {
   }
 }
 
-// A regular Annual card: names the annual key and the Explore card, carries a
-// derived badge, and holds none of the offer artifacts. The guard must pass it.
-const REGULAR = `import { priceOf } from '../data/pricing';
+// A regular Annual card: both cadences wired to their own lookup keys, a derived
+// badge, and a Join CTA carrying the selected key. Holds none of the offer
+// artifacts, so the guard must pass it.
+const REGULAR = `import { useState } from 'react';
+import { priceOf, periodOf, annualSavingPercent } from '../data/pricing';
+import { appJoinUrl } from '../data/appLink';
+
+const CADENCES = [
+  { key: 'annual', label: 'Annual', lookupKey: 'jt_explore_annual', best: true },
+  { key: 'monthly', label: 'Monthly', lookupKey: 'jt_explore_monthly' },
+];
+// The badge is the regular annual saving, derived from PRICES.
+const BADGE_PCT = annualSavingPercent();
+
 export function PricingPage() {
+  const [cadenceKey] = useState('annual');
+  const cadence = CADENCES.find((c) => c.key === cadenceKey) ?? CADENCES[0];
   return (
     <div>
       <h2>Explore</h2>
-      <button>Annual <span>Save {BADGE_PCT}%</span> {priceOf('jt_explore_annual')}/year</button>
-      <button>Monthly {priceOf('jt_explore_monthly')}/month</button>
+      {CADENCES.map((option) => (
+        <button key={option.key}>
+          {option.label} Save {BADGE_PCT}% {priceOf(option.lookupKey)}/{periodOf(option.lookupKey)}
+        </button>
+      ))}
+      <a href={appJoinUrl(cadence.lookupKey)}>Start planning</a>
     </div>
   );
 }`;
 
-// Run the guard against a fixture whose PricingPage.tsx is `page`. Returns the
-// exit code so a case can assert pass (0) or fail (non-zero).
-function run(page) {
+// Run the guard against a fixture whose PricingPage.tsx is `page`, plus any
+// extra files given as { '<repo-relative path>': contents }. Returns the exit
+// code so a case can assert pass (0) or fail (non-zero).
+function run({ page, files = {}, cwd }) {
+  if (cwd) {
+    try {
+      execFileSync('node', [GUARD], { cwd, stdio: 'pipe' });
+      return 0;
+    } catch (e) {
+      return e.status ?? 1;
+    }
+  }
   const dir = mkdtempSync(join(tmpdir(), 'nov-offer-'));
   try {
     mkdirSync(join(dir, 'src/app/pages'), { recursive: true });
     writeFileSync(join(dir, 'src/app/pages/PricingPage.tsx'), page);
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(dir, rel, '..'), { recursive: true });
+      writeFileSync(join(dir, rel), body);
+    }
     try {
       execFileSync('node', [GUARD], { cwd: dir, stdio: 'pipe' });
       return 0;
@@ -57,29 +92,94 @@ function run(page) {
   }
 }
 
+const inject = (marker) => REGULAR.replace('    </div>', `      ${marker}\n    </div>`);
+
 test('passes the regular catalogue', () => {
-  const code = run(REGULAR);
+  const code = run({ page: REGULAR });
   if (code !== 0) throw new Error(`expected pass (0), got ${code}`);
+});
+
+test('passes this repository — the real pricing page is pinned', () => {
+  const code = run({ cwd: REPO });
+  if (code !== 0) throw new Error(`expected pass (0) on the repo, got ${code}`);
 });
 
 // Every offer artifact, injected one at a time into the otherwise-regular page.
 for (const [name, marker] of [
   ['the November offer Price key', `{priceOf('jt_explore_annual_nov2026')}`],
-  ['the "Ends Nov 30" end date', `<p>Ends Nov 30.</p>`],
-  ['a cadence offerKey', `const k = cadence.offerKey;`],
-  ['the offer-math helper', `const o = earlyAccessPriceOf('jt_explore_annual');`],
-  ['a struck price', `<Struck>{priceOf('jt_explore_annual')}</Struck>`],
-  ['a typed 58% badge', `<span>Save 58% less</span>`],
+  ['the offer data constants', `{EARLY_ACCESS_LOOKUP_KEY}`],
+  ['the offer-math helper', `{earlyAccessPriceOf('jt_explore_annual')}`],
+  ['a cadence offerKey', `{cadence.offerKey}`],
+  ['the "Ends Nov 30" end date', '<p>Ends Nov 30.</p>'],
+  ['a non-November end date', '<p>Ends December 1.</p>'],
+  ['"first year" prose', '<p>First year $29, then $59.</p>'],
+  ['a typed 58% badge', '<span>Save 58% less</span>'],
+  ['a struck <s> price', `<s>{priceOf('jt_explore_annual')}</s>`],
+  ['a line-through utility', '<span className="line-through">$99</span>'],
+  ["the struck price's screen-reader label", '<span className="sr-only">Regular price </span>'],
 ]) {
   test(`fails when ${name} reappears`, () => {
-    const code = run(REGULAR.replace('</div>', `      ${marker}\n    </div>`));
+    const code = run({ page: inject(marker) });
     if (code === 0) throw new Error('expected failure, guard passed');
   });
 }
 
+test('passes an explanatory comment that names the retired offer', () => {
+  const page = REGULAR.replace(
+    'export function PricingPage() {',
+    `// The retired offer: never strike jt_explore_annual_nov2026 here again.
+/* Regular price, then "Ends Nov 30" — removed 2026-12-01 (JAR-4810). */
+export function PricingPage() {`,
+  );
+  const code = run({ page });
+  if (code !== 0) throw new Error(`expected pass (0), got ${code} — comments must not fail the guard`);
+});
+
+test('fails when the offer moves into a component of its own', () => {
+  const code = run({
+    page: REGULAR,
+    files: {
+      'src/app/components/NovOffer.tsx': `export function NovOffer() {\n  return <p><s>$99</s> $29.99 first year. Ends Nov 30.</p>;\n}`,
+    },
+  });
+  if (code === 0) throw new Error('expected failure on an offer component, guard passed');
+});
+
 test('fails a page that no longer shows the Annual card (not vacuous)', () => {
-  const code = run(`export function PricingPage() { return <div />; }`);
+  const code = run({ page: `export function PricingPage() { return <div />; }` });
   if (code === 0) throw new Error('expected failure on a gutted page, guard passed');
+});
+
+test('fails a page whose annual cadence sells the monthly price', () => {
+  const page = REGULAR.replace(`lookupKey: 'jt_explore_annual'`, `lookupKey: 'jt_explore_monthly'`);
+  const code = run({ page });
+  if (code === 0) throw new Error('expected failure on a mis-wired annual cadence, guard passed');
+});
+
+test('fails a page whose badge is typed rather than derived', () => {
+  const page = REGULAR.replace('const BADGE_PCT = annualSavingPercent();', 'const BADGE_PCT = 31;');
+  const code = run({ page });
+  if (code === 0) throw new Error('expected failure on a typed badge, guard passed');
+});
+
+test('fails a repo with nothing to scan (not vacuous)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nov-offer-empty-'));
+  try {
+    mkdirSync(join(dir, 'src/app/pages'), { recursive: true });
+    writeFileSync(join(dir, 'src/app/pages/PricingPage.tsx'), REGULAR);
+    // No components tree at all: the sweep still finds the page, so this must
+    // pass; the zero-file refusal is covered by aiming the guard at an empty
+    // workspace, which has no page to read either.
+    if (run({ cwd: dir }) !== 0) throw new Error('expected pass with no components tree');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const empty = mkdtempSync(join(tmpdir(), 'nov-offer-bare-'));
+  try {
+    if (run({ cwd: empty }) === 0) throw new Error('expected failure with no source at all, guard passed');
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
