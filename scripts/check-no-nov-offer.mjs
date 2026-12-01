@@ -1,34 +1,6 @@
 #!/usr/bin/env node
-// Retired-offer guard. The November offer (struck $99, $29.99 first year, $59.99
-// renewal, "Ends Nov 30", a 58% badge) was retired on 2026-12-01 when core went
-// GA and annual checkout returned to the regular $99 (JAR-4810). The page's offer
-// was static, so it kept promising $29.99 while checkout charged $99 — the page
-// and the till disagreed for hours.
-//
-// This guard fails if any offer artifact reappears anywhere the pricing page is
-// built from: the page itself and every component under the trees it renders
-// from. A guard that read only PricingPage.tsx would pass the one refactor that
-// matters — the offer moved into a <NovOffer /> component, or the page moved and
-// left a re-export behind — because the artifact is then still rendered and no
-// other gate sees it (`check-prices.mjs` catches dollar literals and
-// formatPrice(<literal>); a struck `priceOf()` amount is neither).
-//
-// It reads raw SOURCE — imports, JSX and comments alike — with comments stripped
-// first, so a doc comment may still explain the offer's history (the precedent is
-// check-prices.mjs, which lets comments name an old price) while any line of code
-// that would put the offer back fails. It is deliberately one-sided: it forbids
-// the offer, it does not re-describe the regular catalogue (`lint:prices` owns
-// the amounts).
-//
-// Why a guard and not a component test: this repo has no component-test runner;
-// its pins are fail-closed source guards with contract tests, wired into
-// test:scripts and CI. This mirrors that shape (same CLI/import split, same
-// fail-closed posture, exit 1 on any violation).
-//
-// src/app/data/pricing.ts is EXEMPT and must stay so: it is the generated data
-// contract (the PRICES block), reconciled with Stripe by `check-prices.mjs`.
-// This guard forbids the offer on anything the page renders, never in the data
-// contract.
+// Retired-offer guard (JAR-4810): fails if any November-offer artifact reappears on the
+// pricing page or any component it renders. pricing.ts is EXEMPT; source is comment-stripped.
 
 import { readFileSync, readdirSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { join, extname, sep } from 'node:path';
@@ -39,7 +11,7 @@ const PAGE = 'src/app/pages/PricingPage.tsx';
 // Where the page's offer could hide: the page, and every component under these
 // trees. Recursive, the same shape as check-prices.mjs's COMPONENT_DIRS.
 const SCAN_DIRS = ['src/app/pages', 'src/app/components'];
-// The one file allowed to name the offer: the generated data contract.
+// The one file EXEMPT from the sweep: the generated data contract.
 const EXEMPT = new Set(['src/app/data/pricing.ts']);
 
 // Each marker is present only when the offer is on the page, and absent from the

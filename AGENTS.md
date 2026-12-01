@@ -73,23 +73,18 @@ keyed by the same
 CI when the site and Stripe disagree; `check-prices.mjs` also fails when a
 dollar amount reappears as a literal in a component.
 
-The Early Access coupon (`ea_annual_30off`) is mirrored the same way, in its own
-generated block in `pricing.ts`. **Nothing on the site renders it.** The November
-offer was retired on 2026-12-01T07:59Z, when core went GA and annual checkout
-returned to the regular $99 (JAR-4810): `/pricing` shows the regular catalogue —
-Explore Annual $99/year with the derived 31% badge, no struck price, no first-year
-line, no end date. `scripts/check-no-nov-offer.mjs` (`npm run lint:no-nov-offer`)
-is that gate. It fails when any offer artifact reappears in the pricing page or in
-any component under `src/app/pages` and `src/app/components`, and it pins the
-Annual and Monthly cadence wiring, the Join CTA's plan key and the badge being
-derived rather than typed. `pricing.ts` is exempt on purpose: the nov2026 Price,
-the coupon and `EARLY_ACCESS_LOOKUP_KEY` stay there until JAR-4812 retires them in
-Stripe. The guard reads `/v1/coupons/<id>` with the id from `pricing.ts`, so every
-key it runs with (`STRIPE_READ_API_KEY`, `STRIPE_LIVE_READ_API_KEY`) needs
-**Coupons: Read** as well as Prices: Read; without it the guard fails, on PRs and
-deploys alike, rather than skipping the coupon. Which plan the coupon applied to
-(the nov2026 Price, and only until core's cutoff) was core's rule, mirrored by
-hand as `EARLY_ACCESS_LOOKUP_KEY`.
+The November Early Access offer is fully retired. The page stopped rendering it on
+2026-12-01T07:59Z, when core went GA and annual checkout returned to the regular $99
+(JAR-4810), and JAR-4812 removed it from the contract: `pricing.ts` no longer carries
+the `jt_explore_annual_nov2026` Price or the `ea_annual_30off` coupon, and
+`contracts/stripe-lookup-keys.json` is back to three keys. `/pricing` shows the regular
+catalogue — Explore Annual $99/year with the derived 31% badge, no struck price, no
+first-year line, no end date. `scripts/check-no-nov-offer.mjs` (`npm run
+lint:no-nov-offer`) is the gate that keeps it that way: it fails when any offer artifact
+reappears in the pricing page or in any component under `src/app/pages` and
+`src/app/components`, and it pins the Annual and Monthly cadence wiring, the Join CTA's
+plan key and the badge being derived rather than typed. The Stripe reconciliation
+(`lint:prices`) needs only **Prices: Read** now — there is no coupon left to fetch.
 
 **Changing a price or adding a plan (runbook):**
 1. Edit/create the price in the Stripe dashboard (test mode; same lookup_key
