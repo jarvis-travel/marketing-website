@@ -64,14 +64,18 @@ const OFFER_MARKERS = [
 ];
 
 // Proof the guard is reading the real Annual card and not an empty, renamed or
-// gutted file. Asserted structurally (not on a helper name) so JAR-4286's
-// refactor of this file does not trip it, and so a leftover comment naming the
-// annual key cannot satisfy it.
+// gutted file. Asserted structurally (not on a helper name) so a refactor of this
+// file does not trip it, and so a leftover comment naming the annual key cannot
+// satisfy it. Since JAR-4286 the amounts arrive at runtime from /prices.json, so
+// the assertions name the plan constants, the cadence wiring and the derived
+// badge rather than the old priceOf()/annualSavingPercent() helpers.
 const PRESENT = [
-  [/key:\s*'annual'[\s\S]{0,160}?lookupKey:\s*'jt_explore_annual'/, 'the Annual cadence wired to jt_explore_annual'],
-  [/key:\s*'monthly'[\s\S]{0,160}?lookupKey:\s*'jt_explore_monthly'/, 'the Monthly cadence wired to jt_explore_monthly'],
+  [/const ANNUAL: PriceLookupKey = 'jt_explore_annual'/, 'the Annual lookup key (jt_explore_annual)'],
+  [/const MONTHLY: PriceLookupKey = 'jt_explore_monthly'/, 'the Monthly lookup key (jt_explore_monthly)'],
+  [/\{\s*key: 'annual'[\s\S]{0,120}?lookupKey: ANNUAL/, 'the Annual cadence wired to ANNUAL'],
   [/appJoinUrl\(\s*cadence\.lookupKey\s*\)/, "the Join CTA carrying the selected cadence's lookup key"],
-  [/BADGE_PCT\s*=\s*annualSavingPercent\(\)/, 'the badge derived from PRICES (annualSavingPercent), not typed'],
+  [/const badgePct =[\s\S]{0,240}?savingPct\(/, 'the badge derived from the amounts (savingPct), not typed'],
+  [/fetch\('\/prices\.json'/, 'the runtime price feed (/prices.json) as the amount source'],
 ];
 
 /**
