@@ -40,13 +40,14 @@ const baseline = () => ({
     { lookup_key: 'jt_explore_monthly', amount_cents: 1195, currency: 'usd', interval: 'month' },
     {
       // The offer-shaped plan: amount_cents is the renewal ($99/yr), first_year_cents
-      // a discounted first year ($29.99), regular_cents the struck regular annual.
-      // One plan carries the whole annual offer display (JAR-4285 response type).
+      // a discounted first year ($49.99), regular_cents the amount the page strikes
+      // through. One plan carries the whole annual offer display (JAR-4285 response
+      // type). No published plan carries these today; the fields stay supported.
       lookup_key: 'jt_explore_annual',
       amount_cents: 9900,
       currency: 'usd',
       interval: 'year',
-      first_year_cents: 2999,
+      first_year_cents: 4999,
       regular_cents: 9900,
       offer_ends_at: '2026-11-30T23:59:59Z',
     },
@@ -74,7 +75,7 @@ test('accepts the valid baseline and normalizes to camelCase', () => {
   });
   const offer = feed.plans[OFFER];
   assert.equal(offer.amountCents, 9900, 'offer amount is the renewal');
-  assert.equal(offer.firstYearCents, 2999, 'discounted first year');
+  assert.equal(offer.firstYearCents, 4999, 'discounted first year');
   assert.equal(offer.regularCents, 9900, 'struck regular annual');
   assert.equal(offer.offerEndsAt, '2026-11-30T23:59:59Z');
 });
