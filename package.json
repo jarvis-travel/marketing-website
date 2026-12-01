@@ -17,12 +17,13 @@
     "logo:gen": "node scripts/gen-logo-component.mjs",
     "logo:check": "node scripts/gen-logo-component.mjs --check",
     "logo:vendor": "node scripts/vendor-logo.mjs",
-    "test:scripts": "node scripts/__tests__/gen-logo-component.test.mjs && node scripts/__tests__/check-plan-not-book.test.mjs && node scripts/__tests__/check-prices.test.mjs && node scripts/__tests__/check-absolute-claims.test.mjs && node scripts/__tests__/check-fonts.test.mjs && node scripts/__tests__/check-pricing-ctas.test.mjs && node scripts/__tests__/check-lookup-keys.test.mjs && node scripts/__tests__/check-no-unsplash-key-in-bundle.test.mjs && node scripts/__tests__/npm-audit-gate.test.mjs && node scripts/__tests__/check-workflow-steps.test.mjs && node scripts/__tests__/check-email-assets.test.mjs && node scripts/__tests__/check-footer-status-link.test.mjs && node scripts/__tests__/check-captures.test.mjs",
+    "test:scripts": "node scripts/__tests__/gen-logo-component.test.mjs && node scripts/__tests__/check-plan-not-book.test.mjs && node scripts/__tests__/check-prices.test.mjs && node scripts/__tests__/check-absolute-claims.test.mjs && node scripts/__tests__/check-fonts.test.mjs && node scripts/__tests__/check-pricing-ctas.test.mjs && node scripts/__tests__/check-no-nov-offer.test.mjs && node scripts/__tests__/check-lookup-keys.test.mjs && node scripts/__tests__/check-no-unsplash-key-in-bundle.test.mjs && node scripts/__tests__/npm-audit-gate.test.mjs && node scripts/__tests__/check-workflow-steps.test.mjs && node scripts/__tests__/check-email-assets.test.mjs && node scripts/__tests__/check-footer-status-link.test.mjs && node scripts/__tests__/check-captures.test.mjs && node scripts/__tests__/prices-feed.test.mjs",
     "type-check": "tsc --noEmit",
     "lint:prices": "node scripts/check-prices.mjs",
     "lint:prices:live": "node scripts/check-prices.mjs --live",
     "lint:lookup-keys": "node scripts/check-lookup-keys.mjs",
     "lint:pricing-ctas": "node scripts/check-pricing-ctas.mjs",
+    "lint:no-nov-offer": "node scripts/check-no-nov-offer.mjs",
     "sync:prices": "node scripts/check-prices.mjs --write",
     "lint:fonts": "node scripts/check-fonts.mjs",
     "lint:unsplash-key": "node scripts/check-no-unsplash-key-in-bundle.mjs",
@@ -34,8 +35,8 @@
     "path": "^0.12.7",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router": "^7.13.1",
-    "react-router-dom": "^7.13.1"
+    "react-router": "^7.18.7",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
@@ -53,5 +54,8 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^5.0.0",
     "vite": "^8.3.4"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2"
   }
 }

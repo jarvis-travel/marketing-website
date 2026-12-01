@@ -27,7 +27,7 @@
 // ============================================================================
 
 /** Stable Stripe lookup keys. Shared contract with core — do not rename. */
-export type PriceLookupKey = 'jt_trip_pass' | 'jt_explore_annual' | 'jt_explore_monthly';
+export type PriceLookupKey = 'jt_trip_pass' | 'jt_explore_annual' | 'jt_explore_annual_nov2026' | 'jt_explore_monthly';
 
 export interface Price {
   readonly lookupKey: PriceLookupKey;
@@ -40,13 +40,16 @@ export interface Price {
 
 // BEGIN GENERATED PRICES — npm run sync:prices
 export const PRICES: Readonly<Record<PriceLookupKey, Price>> = {
-  jt_trip_pass: { lookupKey: 'jt_trip_pass', amountCents: 2499, currency: 'usd', interval: null },
+  jt_trip_pass: { lookupKey: 'jt_trip_pass', amountCents: 1999, currency: 'usd', interval: null },
   jt_explore_annual: { lookupKey: 'jt_explore_annual', amountCents: 9900, currency: 'usd', interval: 'year' },
+  jt_explore_annual_nov2026: { lookupKey: 'jt_explore_annual_nov2026', amountCents: 5999, currency: 'usd', interval: 'year' },
   jt_explore_monthly: { lookupKey: 'jt_explore_monthly', amountCents: 1195, currency: 'usd', interval: 'month' },
 };
 // END GENERATED PRICES
 
-/** A Stripe coupon the page takes off a price, mirrored like the prices. */
+/** A Stripe coupon, mirrored like the prices. The site no longer renders one:
+ *  the November offer ended 2026-12-01 (JAR-4810) and this mirror survives only
+ *  so `check-prices.mjs` can reconcile Stripe until JAR-4812 archives it. */
 export interface Coupon {
   readonly id: string;
   /** Minor units off, exactly as Stripe stores amount_off. */
@@ -54,28 +57,33 @@ export interface Coupon {
   readonly currency: 'usd';
   /**
    * 'once' takes it off the first invoice only, which on a yearly price is the
-   * first year. The page's "first year" and "renews at" copy is only true for
-   * 'once', so the type admits nothing else: a sync that brought back another
-   * duration fails the build instead of shipping a false sentence.
+   * first year. No page copy depends on it any more; the type still admits
+   * nothing else, because a sync that brought back another duration fails the
+   * build rather than mirroring a coupon the site could only describe falsely.
    */
   readonly duration: 'once';
 }
 
-// The Early Access coupon (JAR-3180). Brent, 2026-10-14: all users get it for
-// now, and the pricing page shows the regular annual price struck through with
-// the Early Access price beside it. Reconciled with Stripe by check-prices.mjs,
-// like PRICES.
+// The November offer coupon (Brent, 2026-11-10): $30 off the first year of the
+// dedicated November annual Price (jt_explore_annual_nov2026). NO PAGE RENDERS IT
+// any more — the offer ended when core went GA at 2026-12-01T07:59Z (JAR-4810) and
+// `lint:no-nov-offer` keeps it off the pricing page. Kept and reconciled with
+// Stripe by check-prices.mjs, like PRICES, until JAR-4812 archives it in Stripe.
+// (Superseded the JAR-3180 $20 ea_annual coupon; Stripe's display name for this
+// coupon is "Black Friday offer: first year", but the id is the contract.)
 // BEGIN GENERATED COUPON (npm run sync:prices)
-export const EARLY_ACCESS_COUPON: Coupon = { id: 'ea_annual', amountOffCents: 2000, currency: 'usd', duration: 'once' };
+export const EARLY_ACCESS_COUPON: Coupon = { id: 'ea_annual_30off', amountOffCents: 3000, currency: 'usd', duration: 'once' };
 // END GENERATED COUPON
 
 /**
- * The plan the Early Access coupon applies to. That is core's rule, not
- * Stripe's: core applies ea_annual at checkout to Explore Annual only. Nothing
- * here can check it against core, so if core changes which plan gets the coupon,
- * change this with it.
+ * The plan the November offer coupon applied to. That was core's rule, not
+ * Stripe's: core applied ea_annual_30off at checkout to the November annual
+ * Price only, and stopped at its 2026-12-01T07:59Z cutoff (JAR-4283). Nothing on
+ * the page reads this any more (JAR-4810); it survives as the mirrored contract
+ * until JAR-4812 archives the Price and the coupon in Stripe. If core changes
+ * which plan is eligible before then, change this with it.
  */
-export const EARLY_ACCESS_LOOKUP_KEY: PriceLookupKey = 'jt_explore_annual';
+export const EARLY_ACCESS_LOOKUP_KEY: PriceLookupKey = 'jt_explore_annual_nov2026';
 
 /**
  * Format an amount the way the page shows it: no trailing ".00", because
@@ -111,7 +119,9 @@ export function periodOf(key: PriceLookupKey): string {
 /**
  * The Early Access price for a plan, e.g. "$79": the list price minus the
  * coupon's amount off, both from Stripe. Null for a plan the coupon does not
- * apply to, so a caller renders the regular price there.
+ * apply to, so a caller renders the regular price there. No caller remains on the
+ * site since the offer was retired (JAR-4810) — kept alongside the coupon until
+ * JAR-4812; `lint:no-nov-offer` fails if a pricing-page component imports it again.
  */
 export function earlyAccessPriceOf(key: PriceLookupKey): string | null {
   if (key !== EARLY_ACCESS_LOOKUP_KEY) return null;
@@ -133,14 +143,14 @@ export function annualSavingPercent(): number | null {
   return savingAgainstMonthly(PRICES.jt_explore_annual.amountCents);
 }
 
-/** What the Early Access first year saves against twelve months at the monthly
+/** What the November annual RENEWAL saved against twelve months at the monthly
  *  price, as a whole percent, or null when the comparison cannot honestly be
- *  made. While the offer runs, this is the badge's number (Brent, 2026-10-14,
- *  JAR-3180): the first year is what a visitor pays now. The renewal's own
- *  saving is annualSavingPercent. */
+ *  made. It was the badge's number while the offer ran, measured off the renewal
+ *  and never the discounted opening year. The page derives its badge from
+ *  annualSavingPercent() since the offer was retired (JAR-4810), so nothing calls
+ *  this; kept alongside the coupon until JAR-4812. */
 export function earlyAccessSavingPercent(): number | null {
-  const annual = PRICES[EARLY_ACCESS_LOOKUP_KEY];
-  return savingAgainstMonthly(annual.amountCents - EARLY_ACCESS_COUPON.amountOffCents);
+  return savingAgainstMonthly(PRICES[EARLY_ACCESS_LOOKUP_KEY].amountCents);
 }
 
 /** A year at yearCents against twelve months at the monthly price. */

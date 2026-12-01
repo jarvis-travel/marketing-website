@@ -53,6 +53,8 @@ jobs:
         run: npm run lint:absolute-claims
       - name: Pricing CTAs link into the app
         run: npm run lint:pricing-ctas
+      - name: Retired November offer stays off the pricing page (JAR-4810)
+        run: npm run lint:no-nov-offer
       - name: Social meta guard
         run: npm run lint:social-meta
 

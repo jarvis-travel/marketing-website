@@ -1,29 +1,33 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
-import { priceOf, periodOf, annualSavingPercent, earlyAccessPriceOf, earlyAccessSavingPercent, type PriceLookupKey } from '../data/pricing';
+import { parsePricesFeed, formatMoney as money, savingPercent as savingPct, type PlanPrice, type PricesFeed } from '../data/pricesFeed';
+import { PRICES, type PriceLookupKey } from '../data/pricing';
 import { appJoinUrl, appSignInUrl } from '../data/appLink';
 
 // Approved offer structure (pricing handoff, 2026-07): exactly two offers.
 // Trip Pass is a real single-trip product, not a trial. Explore is the hero
 // offer; Annual and Monthly are billing cadences of ONE subscription, never
 // separate tiers. Quarterly is deliberately not shown (brand-owner call,
-// JAR-430). No future tiers. Bullet copy follows the handoff's card language,
-// except the Explore Annual line, which carries the offer below, and the Trip
-// Pass bullets, which Brent rewrote in the 2026-10-23 copy review (JAR-3557);
-// that first bullet no longer says the product takes the trip for you.
+// JAR-430). No future tiers. Bullet copy follows the handoff's card language.
 //
-// The one offer on the page is Brent's: on 2026-10-14 he asked for the regular
-// annual price struck through, with the Early Access price beside it "for a
-// limited time" (JAR-3180). All users get the Early Access coupon for now, and
-// it comes off the first year only, so wherever the annual price appears it
-// says "first year" and what it renews at. Monthly and Trip Pass are unchanged.
+// No promotional offer is shown. The November Early Access price ended with
+// core's 2026-12-01T07:59Z cutoff (JAR-4810), and `lint:no-nov-offer` fails the
+// build if a struck price, a first-year line or an end date comes back. Explore
+// Annual is the regular annual price with its derived saving against monthly.
+//
+// WHERE THE AMOUNTS COME FROM (JAR-4286). The page no longer imports a typed
+// amount. It reads /prices.json at runtime — core's prices, mirrored through
+// jarvistravel.com's own nginx cache (JAR-4285), so one change in Stripe reaches
+// the site with no release. The body is untrusted and validated
+// (parsePricesFeed); on ANY failure (a miss, a 503, the SPA's index.html before
+// core ships, a schema drift) the feed is null, the page shows the plans without
+// amounts and says so, and it never falls back to a typed price.
 //
 // The highlight travels (brand-owner direction): exactly one card wears the
 // Ateneo treatment at a time. Explore holds it by default; while the visitor
-// hovers or keyboard-focuses Trip Pass, the highlight shifts there and
-// Explore goes quiet; it shifts back the moment they leave. One boolean
-// drives both cards, so exactly one solid amber action is visible at any
-// moment. Touch devices keep the default (Explore highlighted).
+// hovers or keyboard-focuses Trip Pass, the highlight shifts there and Explore
+// goes quiet; it shifts back the moment they leave. One boolean drives both
+// cards. Touch devices keep the default (Explore highlighted).
 
 const TRIP_PASS_POINTS = [
   'Everything you need to plan one trip',
@@ -31,70 +35,35 @@ const TRIP_PASS_POINTS = [
   'Good for travelers who have one trip in mind right now',
 ];
 
-// Derived from the generated blocks, so neither can disagree with the amounts
-// rendered beside them. SAVING_PCT compares the REGULAR annual price with paying
-// monthly, so the bullet attaches it to the price Explore Annual renews at. The
-// badge sits beside the first-year price, so while the offer runs it shows what
-// that first year saves (Brent, 2026-10-14, JAR-3180).
-const SAVING_PCT = annualSavingPercent();
-const BADGE_PCT = earlyAccessPriceOf('jt_explore_annual') ? earlyAccessSavingPercent() : SAVING_PCT;
-
-/**
- * A regular price, struck through. Screen readers mostly do not announce a
- * strike, so the struck amount is labelled in words: otherwise "$99 $79" is
- * read as two prices with nothing to say which one is charged.
- */
-function Struck({ children }: { children: string }) {
-  return (
-    <>
-      <span className="sr-only">Regular price </span>
-      <s>{children}</s>
-    </>
-  );
-}
-
+// The lookup keys this page RENDERS. Typed as PriceLookupKey so a key that
+// leaves the shared contract is a compile error.
+const TRIP_PASS: PriceLookupKey = 'jt_trip_pass';
 const ANNUAL: PriceLookupKey = 'jt_explore_annual';
-const ANNUAL_OFFER = earlyAccessPriceOf(ANNUAL);
-const ANNUAL_RATE = `${priceOf(ANNUAL)} per ${periodOf(ANNUAL)}${
-  SAVING_PCT !== null ? `, ${SAVING_PCT}% less than paying monthly` : ''
-}`;
+const MONTHLY: PriceLookupKey = 'jt_explore_monthly';
 
-const EXPLORE_POINTS: { key: string; text: ReactNode }[] = [
-  {
-    key: 'annual',
-    text: ANNUAL_OFFER ? (
-      <>
-        Explore Annual renews at {ANNUAL_RATE}.
-      </>
-    ) : (
-      `Explore Annual is ${ANNUAL_RATE}`
-    ),
-  },
-];
+// The validator's allow-list, derived from the generated mirror rather than
+// listed here: the feed may carry any plan the Stripe-lookup-key contract has
+// (core publishes the same catalogue), and a plan this page does not render is
+// simply not read. Deriving it also means the page never spells a plan it has no
+// card for — e.g. the retired November Price, which stays in the contract until
+// JAR-4812 and would otherwise reject the whole feed and blank every price.
+const ALLOWED_KEYS: Set<string> = new Set(Object.keys(PRICES));
 
 type CadenceKey = 'annual' | 'monthly';
 
 interface Cadence {
   key: CadenceKey;
   label: string;
-  // The Stripe lookup key, not a rendered string. Carrying a pre-formatted
-  // amount meant CadenceKey and PriceLookupKey were parallel namespaces with
-  // nothing tying them together, so a new cadence pointing at the wrong key
-  // would compile cleanly and render a wrong price — the exact failure this
-  // ticket exists to kill, one level up (core#36 review, M4). Typed this way,
-  // a mismatch is a compile error.
+  // The Stripe lookup key, not a rendered amount. It is what the Start-planning
+  // link carries (appJoinUrl), so the choice the visitor made survives into
+  // checkout; core resolves the price and any discount at checkout from it.
   lookupKey: PriceLookupKey;
   best?: boolean;
 }
 
-// Cadences of ONE subscription, not separate tiers. Amounts come from
-// src/app/data/pricing.ts, which mirrors Stripe by lookup key — a price change
-// there reaches this page with no edit here (JAR-660). The rendered period
-// ("per year"/"per month") is derived from the interval via periodOf(), never
-// a parallel string (review deleg_dd2f886e).
 const CADENCES: Cadence[] = [
-  { key: 'annual', label: 'Annual', lookupKey: 'jt_explore_annual', best: true },
-  { key: 'monthly', label: 'Monthly', lookupKey: 'jt_explore_monthly' },
+  { key: 'annual', label: 'Annual', lookupKey: ANNUAL, best: true },
+  { key: 'monthly', label: 'Monthly', lookupKey: MONTHLY },
 ];
 
 // The two visual states a card can be in. Both keep a 1px border so nothing
@@ -104,16 +73,88 @@ const quietCard = 'bg-white border-gray-200';
 
 // The same two states for each card's action. One of the two is always quiet, and
 // it is the first a visitor sees, so it still has to read as an action.
-// There is deliberately no quiet hover: entering a card moves the highlight to it,
-// so the pointer turns the action amber before it reaches the button.
 const heroAction = 'bg-amber-400 border-amber-400 text-gray-900 hover:bg-amber-300 hover:border-amber-300';
 const quietAction = 'bg-transparent border-sky-600 text-sky-600';
 
+// money() and savingPct() are the feed's own formatter and saving math, imported
+// from pricesFeed (pure, node-tested) so the page stays a thin consumer.
+const PERIOD: Record<PlanPrice['interval'], string> = { year: 'year', month: 'month', one_time: 'trip' };
+
+// What one cadence renders as an amount. 'none' = the feed has no price for it,
+// so the card shows the plan without a price (never a fallback amount).
+type AmountVM = { kind: 'none' } | { kind: 'plain'; amount: string; period: string };
+
+// How the feed stands. 'unavailable' is settled failure — a miss, a 503, an
+// abort, a schema drift — and is the only state that says something to the
+// visitor; 'loading' is the first few hundred milliseconds and stays quiet.
+type FeedState = 'loading' | 'ready' | 'unavailable';
+
 export function PricingPage() {
+  // The validated price feed, or null until it loads (and whenever it fails).
+  const [feed, setFeed] = useState<PricesFeed | null>(null);
+  const [feedState, setFeedState] = useState<FeedState>('loading');
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    // 5s ceiling: a hung request must not hold the page in its no-amount state
+    // forever on a flaky network; abort resolves the fetch as a failure.
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    // Same origin (jarvistravel.com's own nginx), no cookie, no custom header —
+    // the browser never talks to core (JAR-4285). A non-200, a non-JSON body
+    // (the SPA index.html before core ships), an abort, or a schema mismatch all
+    // settle as 'unavailable' via the catch or the validator.
+    fetch('/prices.json', { credentials: 'omit', signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((raw) => {
+        const parsed = raw == null ? null : parsePricesFeed(raw, ALLOWED_KEYS);
+        setFeed(parsed);
+        setFeedState(parsed ? 'ready' : 'unavailable');
+      })
+      .catch(() => {
+        setFeed(null);
+        setFeedState('unavailable');
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, []);
+
+  const byKey = useMemo(
+    () => new Map<string, PlanPrice>((feed?.plans ?? []).map((p) => [p.lookupKey, p])),
+    [feed],
+  );
+  const plan = (k: PriceLookupKey): PlanPrice | undefined => byKey.get(k);
+
+  const monthly = plan(MONTHLY);
+  const annual = plan(ANNUAL);
+  const tripPass = plan(TRIP_PASS);
+
+  // One source for both the cadence row and the hero block, so they never show
+  // different amounts for the same cadence.
+  const amountFor = (key: CadenceKey): AmountVM => {
+    const p = key === 'monthly' ? monthly : annual;
+    return p ? { kind: 'plain', amount: money(p.amountCents), period: PERIOD[p.interval] } : { kind: 'none' };
+  };
+
+  // The badge percent for the Annual cadence: what a year saves against twelve
+  // months at the monthly price. Null (no badge) when there is no monthly amount
+  // to compare against, or no annual amount yet.
+  const badgePct = annual ? savingPct(annual.amountCents, monthly?.amountCents) : null;
+
+  // The Explore Annual bullet: the annual rate and its saving, or an amount-free
+  // line when the feed carries no price (jarvistravel-copy: present tense, no
+  // number invented).
+  const annualBullet = annual
+    ? `Explore Annual is ${money(annual.amountCents)} per ${PERIOD[annual.interval]}${
+        badgePct !== null ? `, ${badgePct}% less than paying monthly` : ''
+      }.`
+    : 'Explore Annual renews once a year.';
+
   const [cadenceKey, setCadenceKey] = useState<CadenceKey>('annual');
   const cadence = CADENCES.find((c) => c.key === cadenceKey) ?? CADENCES[0];
-  // The first-year price when the selected cadence has one (Annual), else null.
-  const offer = earlyAccessPriceOf(cadence.lookupKey);
+  const heroAmount = amountFor(cadence.key);
 
   // True while the visitor is over (or keyboard-focused inside) Trip Pass.
   const [tripActive, setTripActive] = useState(false);
@@ -137,11 +178,20 @@ export function PricingPage() {
         </div>
       </section>
 
-      {/* The two offers - Moonlight ground, one traveling highlight. */}
+      {/* The two plans - Moonlight ground, one traveling highlight. */}
       <section className="bg-gray-50">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-20">
+          {/* The one state a visitor has to be told about: the feed did not
+              arrive, so no amount is shown anywhere. Said plainly, with the way
+              forward, rather than leaving two cards of unexplained empty space. */}
+          {feedState === 'unavailable' && (
+            <p role="status" className="mb-8 text-gray-600">
+              We couldn't load prices just now. Start planning and you'll see the
+              current price in the app before you pay.
+            </p>
+          )}
           <div className="grid md:grid-cols-5 gap-6 items-stretch">
-            {/* Trip Pass - the entry offer. */}
+            {/* Trip Pass - the entry plan. */}
             <div
               onMouseEnter={() => setTripActive(true)}
               onMouseLeave={() => setTripActive(false)}
@@ -158,22 +208,27 @@ export function PricingPage() {
               >
                 Trip Pass
               </h2>
-              <div className="mb-2 [font-variant-numeric:tabular-nums]">
-                <span
-                  className={`text-4xl font-bold transition-colors ${
-                    tripActive ? 'text-gray-50' : 'text-gray-900'
-                  }`}
-                >
-                  {priceOf('jt_trip_pass')}
-                </span>
-                <span
-                  className={`ml-2 transition-colors ${
-                    tripActive ? 'text-sky-200' : 'text-gray-500'
-                  }`}
-                >
-                  per trip
-                </span>
-              </div>
+              {/* The amount line shows only when the feed has a Trip Pass price;
+                  without it the card still reads its name, its one-line promise,
+                  its bullets and Start planning (no fallback amount). */}
+              {tripPass && (
+                <div className="mb-2 [font-variant-numeric:tabular-nums]">
+                  <span
+                    className={`text-4xl font-bold transition-colors ${
+                      tripActive ? 'text-gray-50' : 'text-gray-900'
+                    }`}
+                  >
+                    {money(tripPass.amountCents)}
+                  </span>
+                  <span
+                    className={`ml-2 transition-colors ${
+                      tripActive ? 'text-sky-200' : 'text-gray-500'
+                    }`}
+                  >
+                    per {PERIOD[tripPass.interval]}
+                  </span>
+                </div>
+              )}
               <p
                 className={`text-lg font-semibold mb-6 transition-colors ${
                   tripActive ? 'text-gray-50' : 'text-gray-900'
@@ -203,10 +258,10 @@ export function PricingPage() {
               </ul>
               {/* Into the app with the plan already chosen. A plain anchor, not a
                   router Link: this is a cross-origin navigation and react-router
-                  would try to resolve it as an internal route. Whether signup is
-                  open is the app's call, not this site's. */}
+                  would try to resolve it as an internal route. The link carries a
+                  local lookup key, never anything from the feed. */}
               <a
-                href={appJoinUrl('jt_trip_pass')}
+                href={appJoinUrl(TRIP_PASS)}
                 className={`self-start px-8 py-3.5 rounded-xs font-semibold border transition-colors ${
                   tripActive ? heroAction : quietAction
                 }`}
@@ -215,10 +270,8 @@ export function PricingPage() {
               </a>
             </div>
 
-            {/* Explore - the hero offer; holds the highlight unless Trip Pass
-                has the visitor's attention. Entering Explore reclaims the
-                highlight directly (not only via Trip Pass's mouseleave), so
-                the shift back is immediate and robust. */}
+            {/* Explore - the hero plan; holds the highlight unless Trip Pass
+                has the visitor's attention. */}
             <div
               onMouseEnter={() => setTripActive(false)}
               onFocusCapture={() => setTripActive(false)}
@@ -241,7 +294,9 @@ export function PricingPage() {
                 For travelers who take more than one trip a year.
               </p>
 
-              {/* Billing cadence - two ways to pay for the same subscription. */}
+              {/* Billing cadence - two ways to pay for the same subscription.
+                  Selectable even when the feed carries no amounts: the choice
+                  drives the Start-planning link, not just the displayed price. */}
               <div
                 role="group"
                 aria-label="Explore billing options"
@@ -249,10 +304,7 @@ export function PricingPage() {
               >
                 {CADENCES.map((option) => {
                   const selected = cadenceKey === option.key;
-                  const optionOffer = earlyAccessPriceOf(option.lookupKey);
-                  // Both states give a clear hover fill (Meridian sky tints),
-                  // so the unselected cadence responds when the visitor moves
-                  // over it - not just a border change.
+                  const vm = amountFor(option.key);
                   const rowClass = exploreHot
                     ? selected
                       ? 'border-sky-300 bg-sky-500/30'
@@ -276,10 +328,7 @@ export function PricingPage() {
                         >
                           {option.label}
                         </span>
-                        {/* On the white card the badge sits on the selected option's
-                            navy tint, which darkens its ground; its own white keeps
-                            the 11px label readable. */}
-                        {option.best && BADGE_PCT !== null && (
+                        {option.best && badgePct !== null && (
                           <span
                             className={`text-[11px] font-semibold tracking-wide uppercase border px-2 py-0.5 rounded-xs transition-colors ${
                               exploreHot
@@ -287,115 +336,77 @@ export function PricingPage() {
                                 : 'text-amber-700 bg-white border-amber-700/40'
                             }`}
                           >
-                            Save {BADGE_PCT}%
+                            Save {badgePct}%
                           </span>
                         )}
                       </span>
                       {/* ml-auto keeps the price on the right when a narrow
-                          screen wraps it under the label. */}
-                      <span
-                        className={`ml-auto text-right [font-variant-numeric:tabular-nums] transition-colors ${
-                          exploreHot ? 'text-sky-100' : 'text-gray-600'
-                        }`}
-                      >
-                        {optionOffer ? (
-                          <>
-                            <Struck>{priceOf(option.lookupKey)}</Struck> {optionOffer}
-                            <span
-                              className={`transition-colors ${
-                                exploreHot ? 'text-sky-200' : 'text-gray-500'
-                              }`}
-                            >
-                              {' '}first {periodOf(option.lookupKey)}
-                            </span>
-                            <span
-                              className={`block text-xs transition-colors ${
-                                exploreHot ? 'text-sky-200' : 'text-gray-500'
-                              }`}
-                            >
-                              then {priceOf(option.lookupKey)}/{periodOf(option.lookupKey)}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            {priceOf(option.lookupKey)}
-                            <span
-                              className={`transition-colors ${
-                                exploreHot ? 'text-sky-200' : 'text-gray-500'
-                              }`}
-                            >
-                              /{periodOf(option.lookupKey)}
-                            </span>
-                          </>
-                        )}
-                      </span>
+                          screen wraps it under the label. Omitted entirely when
+                          the feed has no amount for this cadence. */}
+                      {vm.kind === 'plain' && (
+                        <span
+                          className={`ml-auto text-right [font-variant-numeric:tabular-nums] transition-colors ${
+                            exploreHot ? 'text-sky-100' : 'text-gray-600'
+                          }`}
+                        >
+                          {vm.amount}
+                          <span
+                            className={`transition-colors ${
+                              exploreHot ? 'text-sky-200' : 'text-gray-500'
+                            }`}
+                          >
+                            /{vm.period}
+                          </span>
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="mb-6 [font-variant-numeric:tabular-nums]">
-                {offer && (
+              {/* The selected cadence's headline amount. Omitted whole when the
+                  feed has no price for it. */}
+              {heroAmount.kind === 'plain' && (
+                <div className="mb-6 [font-variant-numeric:tabular-nums]">
                   <span
-                    className={`mr-2 text-2xl font-semibold transition-colors ${
+                    className={`text-4xl font-bold transition-colors ${
+                      exploreHot ? 'text-gray-50' : 'text-gray-900'
+                    }`}
+                  >
+                    {heroAmount.amount}
+                  </span>
+                  <span
+                    className={`ml-2 transition-colors ${
                       exploreHot ? 'text-sky-200' : 'text-gray-500'
                     }`}
                   >
-                    {/* A real space, not only the margin: without one the two
-                        amounts reach a screen reader as one run, "$99$79". */}
-                    <Struck>{priceOf(cadence.lookupKey)}</Struck>{' '}
+                    per {heroAmount.period}
                   </span>
-                )}
-                <span
-                  className={`text-4xl font-bold transition-colors ${
-                    exploreHot ? 'text-gray-50' : 'text-gray-900'
-                  }`}
-                >
-                  {offer ?? priceOf(cadence.lookupKey)}
-                </span>
-                <span
-                  className={`ml-2 transition-colors ${
-                    exploreHot ? 'text-sky-200' : 'text-gray-500'
-                  }`}
-                >
-                  {offer ? 'first' : 'per'} {periodOf(cadence.lookupKey)}
-                </span>
-                {offer && (
-                  <p
-                    className={`mt-2 text-sm transition-colors ${
+                </div>
+              )}
+
+              <ul className="space-y-3 mb-8">
+                <li className="flex items-start gap-3">
+                  <Check
+                    className={`w-4 h-4 shrink-0 mt-1 transition-colors ${
+                      exploreHot ? 'text-sky-300' : 'text-sky-600'
+                    }`}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`transition-colors ${
                       exploreHot ? 'text-sky-100' : 'text-gray-600'
                     }`}
                   >
-                    For a limited time. Renews at {priceOf(cadence.lookupKey)} per{' '}
-                    {periodOf(cadence.lookupKey)}.
-                  </p>
-                )}
-              </div>
-
-              <ul className="space-y-3 mb-8">
-                {EXPLORE_POINTS.map(({ key, text }) => (
-                  <li key={key} className="flex items-start gap-3">
-                    <Check
-                      className={`w-4 h-4 shrink-0 mt-1 transition-colors ${
-                        exploreHot ? 'text-sky-300' : 'text-sky-600'
-                      }`}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={`transition-colors ${
-                        exploreHot ? 'text-sky-100' : 'text-gray-600'
-                      }`}
-                    >
-                      {text}
-                    </span>
-                  </li>
-                ))}
+                    {annualBullet}
+                  </span>
+                </li>
               </ul>
 
               {/* Carries whichever cadence the visitor selected above, so the
-                  choice they just made survives into checkout instead of being
-                  asked for a second time. */}
+                  choice they just made survives into checkout. A local lookup
+                  key, never anything from the feed. */}
               <a
                 href={appJoinUrl(cadence.lookupKey)}
                 className={`mt-auto w-full py-3.5 rounded-xs font-semibold text-center border transition-colors ${

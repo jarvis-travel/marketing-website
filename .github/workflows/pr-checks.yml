@@ -145,6 +145,9 @@ jobs:
       - name: Pricing CTAs link into the app
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run lint:pricing-ctas
+      - name: Retired November offer stays off the pricing page (JAR-4810)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: npm run lint:no-nov-offer
       - name: Lookup-key contract guard
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run lint:lookup-keys

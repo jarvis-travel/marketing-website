@@ -165,10 +165,10 @@ const LIVE = process.argv.includes('--live');
 
 const EXPECTED_ACCOUNT = 'acct_1ToBJsPDaNqc0Lek';
 
-// The three keys this catalogue is defined as having. Asserted as an exact set
+// The four keys this catalogue is defined as having. Asserted as an exact set
 // below, so a key *deleted* from pricing.ts fails here rather than at runtime
 // when priceOf() reaches into undefined.
-const EXPECTED_KEYS = ['jt_trip_pass', 'jt_explore_annual', 'jt_explore_monthly'];
+const EXPECTED_KEYS = ['jt_trip_pass', 'jt_explore_annual', 'jt_explore_annual_nov2026', 'jt_explore_monthly'];
 
 const KEY = LIVE ? process.env.STRIPE_LIVE_READ_API_KEY : process.env.STRIPE_READ_API_KEY;
 const KEY_NAME = LIVE ? 'STRIPE_LIVE_READ_API_KEY' : 'STRIPE_READ_API_KEY';
@@ -490,7 +490,7 @@ if (WRITE) {
     fail(`cannot rewrite: coupon ${localCoupon.id} is ${JSON.stringify(c.currency)}, expected usd`);
   }
   if (c.duration !== 'once') {
-    fail(`cannot rewrite: coupon ${localCoupon.id} has duration ${JSON.stringify(c.duration)}; the page says "first year", which is only true for once`);
+    fail(`cannot rewrite: coupon ${localCoupon.id} has duration ${JSON.stringify(c.duration)}; this mirror only admits 'once', because a duration that is not once cannot be described in one sentence and the site no longer renders the offer at all (JAR-4810)`);
   }
   if (c.valid !== true) {
     fail(`cannot rewrite: coupon ${localCoupon.id} is no longer valid in Stripe; take the offer off the page instead of mirroring it`);

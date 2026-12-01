@@ -61,27 +61,51 @@ upstream). Adding a subset or weight means adding the file AND its
 `@font-face` in `src/index.css`; nothing about fonts is configured anywhere
 else.
 
-### Pricing (single source of truth — JAR-660)
+### Pricing (runtime feed, Stripe mirror — JAR-660, JAR-4286)
 
-The only place this site knows what anything costs is `src/app/data/pricing.ts`,
-which mirrors Stripe (the org account `acct_1ToBJsPDaNqc0Lek`; there is no
-separate sandbox account — test and live are modes of that one account, and a
-`lookup_key` is per-account-and-mode, so at live launch the catalogue is
-re-minted in live mode under the same account and the pin does not move —
-keyed by the same
-`lookup_key` the backend resolves at checkout). The `lint:prices` guard fails
-CI when the site and Stripe disagree; `check-prices.mjs` also fails when a
-dollar amount reappears as a literal in a component.
+`/pricing` renders its amounts from `/prices.json`, which core serves and this
+site answers from its own nginx cache (JAR-4285): a price change in Stripe
+reaches the page with no release. `src/app/data/pricesFeed.mjs` is the only
+reader of that body, and it treats the body as untrusted — an allow-list derived
+from `PRICES`, integer cents, `usd`, a known interval, no unknown fields — and
+returns null on anything else. On any failure (a miss, a 503, the SPA's
+`index.html`, a schema drift) the page shows the plans with no amounts and says
+so; it never falls back to a typed price. Its contract tests run in
+`npm run test:scripts`.
 
-The Early Access coupon (`ea_annual`, JAR-3180) is mirrored the same way, in
-its own generated block in `pricing.ts`, and the page shows the annual price
-minus its amount off. The guard reads `/v1/coupons/ea_annual`, so every key it
-runs with (`STRIPE_READ_API_KEY`, `STRIPE_LIVE_READ_API_KEY`) needs **Coupons:
-Read** as well as Prices: Read; without it the guard fails, on PRs and deploys
-alike, rather than skipping the coupon. Which plan the coupon applies to is
-core's rule, mirrored by hand as `EARLY_ACCESS_LOOKUP_KEY`.
+`src/app/data/pricing.ts` remains the site's Stripe mirror (the org account
+`acct_1ToBJsPDaNqc0Lek`; there is no separate sandbox account — test and live are
+modes of that one account, and a `lookup_key` is per-account-and-mode, so at live
+launch the catalogue is re-minted in live mode under the same account and the pin
+does not move) and the shared lookup-key contract: `PriceLookupKey`, `PRICES`,
+`contracts/stripe-lookup-keys.json`. The page derives its feed allow-list from
+`PRICES`, so the contract and the page cannot name different catalogues. The
+`lint:prices` guard fails CI when the mirror and Stripe disagree; `check-prices.mjs`
+also fails when a dollar amount reappears as a literal in a component.
+
+The Early Access coupon (`ea_annual_30off`) is mirrored the same way, in its own
+generated block in `pricing.ts`. **Nothing on the site renders it.** The November
+offer was retired on 2026-12-01T07:59Z, when core went GA and annual checkout
+returned to the regular $99 (JAR-4810): `/pricing` shows the regular catalogue —
+Explore Annual $99/year with the derived 31% badge, no struck price, no first-year
+line, no end date. `scripts/check-no-nov-offer.mjs` (`npm run lint:no-nov-offer`)
+is that gate. It fails when any offer artifact reappears in the pricing page or in
+any component under `src/app/pages` and `src/app/components`, and it pins what
+makes the card the card: the Annual and Monthly lookup keys, the cadence wiring,
+the Join CTA's plan key, the badge derived from the amounts rather than typed, and
+`/prices.json` as the amount source. `pricing.ts` is exempt on purpose: the nov2026 Price,
+the coupon and `EARLY_ACCESS_LOOKUP_KEY` stay there until JAR-4812 retires them in
+Stripe. The guard reads `/v1/coupons/<id>` with the id from `pricing.ts`, so every
+key it runs with (`STRIPE_READ_API_KEY`, `STRIPE_LIVE_READ_API_KEY`) needs
+**Coupons: Read** as well as Prices: Read; without it the guard fails, on PRs and
+deploys alike, rather than skipping the coupon. Which plan the coupon applied to
+(the nov2026 Price, and only until core's cutoff) was core's rule, mirrored by
+hand as `EARLY_ACCESS_LOOKUP_KEY`.
 
 **Changing a price or adding a plan (runbook):**
+0. An amount-only change needs no deploy here: core's `/prices.json` is what the
+   page renders, so a Stripe edit reaches the page through the feed. The mirror
+   below still has to be regenerated, because it is the contract the guards check.
 1. Edit/create the price in the Stripe dashboard (test mode; same lookup_key
    in live mode at launch).
 2. `STRIPE_READ_API_KEY=rk_test_... npm run sync:prices` — regenerates the
@@ -97,29 +121,40 @@ core's rule, mirrored by hand as `EARLY_ACCESS_LOOKUP_KEY`.
 5. The daily `pr-checks` schedule (06:00 UTC) catches Stripe-side edits that
    make no PR.
 
-### Email images (`public/email/` — JAR-1879)
+### Email images (`public/email/` — JAR-1879, JAR-4571)
 
-**These are not site assets. No page loads them.** They are the images every
-JarvisTravel email hot-links, by absolute URL at the apex: the masthead in all
-88 published Resend templates, and a hero in 21 of them.
+**These are not site assets. No page loads them.** They are the images
+JarvisTravel email hot-links, by absolute URL: the masthead in all 88 published
+Resend templates, a hero in 21 of them, and the four images the Black Friday
+(Nov 27) and Cyber Monday (Nov 30) 2026 broadcasts load.
 
-They live here because this site is about to become what answers
-`jarvistravel.com`. Measured 2026-09-22: the apex is still the waitlist site,
-which serves them out of its own `public/email/`, while
-`mktg.jarvistravel.com/email/hero-phone-fi.png` answered `200 text/html`, the
-SPA shell. On cutover day, without these files, every masthead and every hero
-in every template becomes a broken image at once.
+They live here because this site is what answers `jarvistravel.com`: measured
+2026-11-24, `jarvistravel.com/email/logo-lockup-light.png` answers `200
+image/png` out of this repo's `dist/`, while any path that is not a file answers
+`200 text/html` — the SPA shell — so a missing image does not look missing from
+the outside. Without these files every masthead and every hero in every template
+becomes a broken image at once.
 
 - `scripts/check-email-assets.mjs` is the gate, on all three shipping paths
-  (`pr-checks`, Pages, Droplet). It fails on a missing, empty or non-PNG file,
-  and on any *extra* file, because `public/` is published verbatim and a stray
-  README would be served at `jarvistravel.com/email/README.md`.
-- The required list is derived from the live templates, not invented; the guard
-  header carries the command that re-derives it.
-- **Sources, not originals.** Heroes come from `design-library/email/heroes/`,
-  generated there by `email/heroes/build.mjs`. Filenames are part of a serving
-  contract (`design-library/email/URL-CONTRACT.md`), so a rename breaks 88
-  templates that cannot be re-pointed without republishing them in Resend.
+  (`pr-checks`, Pages, Droplet). It fails on a missing, empty, truncated or
+  wrong-format file (PNG, or JPEG when the name ends `.jpg` — a three-byte
+  `FF D8 FF` prefix is not accepted as a JPEG), and on any *extra* file, because
+  `public/` is published verbatim and a stray README would be served at
+  `jarvistravel.com/email/README.md`.
+- The template half of the list is derived, not invented; the guard header
+  carries the command that re-derives it. The four broadcast JPEGs
+  (`bf-receipt.jpg`, `bf-stamps.jpg`, `cm-board.jpg`, `cm-tags.jpg`) are not
+  template-derived: they are built by `~/code/reels/email/bf-cm.mjs` and listed
+  by hand in `BROADCAST_IMAGES`, counted against scheduled broadcasts. A
+  delivered broadcast still hot-links them from here, so they are **not** removed
+  on the send date.
+- **Sources, not originals** (the masthead/hero set). Heroes come from
+  `design-library/email/heroes/`, generated there by `email/heroes/build.mjs`.
+  Filenames are part of a serving contract
+  (`design-library/email/URL-CONTRACT.md`), so a rename breaks 88 templates that
+  cannot be re-pointed without republishing them in Resend. The broadcast
+  filenames are just as contractual — they are already inside HTML published in
+  Resend — so a rename there breaks those sends the same way.
 
 ### Base path & routing
 
