@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Check } from 'lucide-react';
 import { priceOf, periodOf, annualSavingPercent, type PriceLookupKey } from '../data/pricing';
 import { appJoinUrl, appSignInUrl } from '../data/appLink';
@@ -31,8 +31,8 @@ const TRIP_PASS_POINTS = [
   'Good for travelers who have one trip in mind right now',
 ];
 
-// Derived from the generated blocks, so neither can disagree with the amounts
-// rendered beside them.
+// Derived from the generated PRICES block, so the annual rate and the badge cannot
+// disagree with the amounts the cards render.
 //
 // The annual badge shows what paying yearly saves against twelve months at the
 // monthly price (31%), derived from PRICES so it cannot drift from the amounts.
@@ -45,9 +45,7 @@ const ANNUAL_RATE = `${priceOf(ANNUAL)} per ${periodOf(ANNUAL)}${
   BADGE_PCT !== null ? `, ${BADGE_PCT}% less than paying monthly` : ''
 }`;
 
-const EXPLORE_POINTS: { key: string; text: ReactNode }[] = [
-  { key: 'annual', text: `Explore Annual is ${ANNUAL_RATE}` },
-];
+const EXPLORE_POINTS = [{ key: 'annual', text: `Explore Annual is ${ANNUAL_RATE}` }];
 
 type CadenceKey = 'annual' | 'monthly';
 
