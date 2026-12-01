@@ -95,8 +95,9 @@ export function compareCoupon(want, got) {
   }
 
   // 'once' takes it off the first invoice only, which on a yearly price is the
-  // first year. It is what makes the page's "first year, then the regular price"
-  // true; 'forever' would make the struck price false every year after.
+  // first year. That is core's redemption rule for the coupon, not a page
+  // description: the pricing page has not rendered the offer since JAR-4810, so a
+  // duration other than 'once' only changes what a mirrored coupon could mean.
   if (got.duration !== want.duration) {
     out.push(`${id}: site says duration ${want.duration}, Stripe says ${got.duration}`);
   }
@@ -104,8 +105,8 @@ export function compareCoupon(want, got) {
   // valid is Stripe's answer to "can this still be redeemed": false once the
   // coupon is past redeem_by or out of max_redemptions. Absent fails too.
   if (got.valid !== true) {
-    out.push(`${id}: Stripe says it is no longer valid, so the page advertises a price nobody is given. ` +
-      'Take the offer off the page, or fix the coupon in Stripe');
+    out.push(`${id}: Stripe says it is no longer valid, so this mirror advertises a discount nobody is granted. ` +
+      'Archive the coupon in Stripe and retire it from pricing.ts (the page has not rendered the offer since JAR-4810)');
   }
 
   return out;

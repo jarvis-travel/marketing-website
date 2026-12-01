@@ -490,7 +490,7 @@ if (WRITE) {
     fail(`cannot rewrite: coupon ${localCoupon.id} is ${JSON.stringify(c.currency)}, expected usd`);
   }
   if (c.duration !== 'once') {
-    fail(`cannot rewrite: coupon ${localCoupon.id} has duration ${JSON.stringify(c.duration)}; the page says "first year", which is only true for once`);
+    fail(`cannot rewrite: coupon ${localCoupon.id} has duration ${JSON.stringify(c.duration)}; this mirror only admits 'once', because a duration that is not once cannot be described in one sentence and the site no longer renders the offer at all (JAR-4810)`);
   }
   if (c.valid !== true) {
     fail(`cannot rewrite: coupon ${localCoupon.id} is no longer valid in Stripe; take the offer off the page instead of mirroring it`);
