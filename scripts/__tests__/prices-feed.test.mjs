@@ -29,39 +29,40 @@ function test(name, fn) {
   }
 }
 
-// A valid baseline: the four published plans, the Nov offer plan carrying its
-// first-year / struck / end fields. Deep-cloned per case so a mutation touches
-// one plan only.
+// A valid baseline: the three published plans. Since the November offer retired
+// (JAR-4810, contract keys dropped by JAR-4812) no published plan carries the
+// first-year / struck / end fields, but core's response type still may, so the
+// annual plan below carries them to keep the validator's optional-field guards
+// exercised. Deep-cloned per case so a mutation touches one plan only.
 const baseline = () => ({
   plans: [
     { lookup_key: 'jt_trip_pass', amount_cents: 1999, currency: 'usd', interval: 'one_time' },
     { lookup_key: 'jt_explore_monthly', amount_cents: 1195, currency: 'usd', interval: 'month' },
-    { lookup_key: 'jt_explore_annual', amount_cents: 9900, currency: 'usd', interval: 'year' },
     {
-      // The self-contained offer plan: amount_cents is the renewal ($59.99/yr),
-      // first_year_cents the discounted first year ($29.99), regular_cents the
-      // struck regular annual ($99). So the page reads one plan for the whole
-      // annual offer display (JAR-4285 response type).
-      lookup_key: 'jt_explore_annual_nov2026',
-      amount_cents: 5999,
+      // The offer-shaped plan: amount_cents is the renewal ($99/yr), first_year_cents
+      // a discounted first year ($49.99), regular_cents the amount the page strikes
+      // through. One plan carries the whole annual offer display (JAR-4285 response
+      // type). No published plan carries these today; the fields stay supported.
+      lookup_key: 'jt_explore_annual',
+      amount_cents: 9900,
       currency: 'usd',
       interval: 'year',
-      first_year_cents: 2999,
+      first_year_cents: 4999,
       regular_cents: 9900,
       offer_ends_at: '2026-11-30T23:59:59Z',
     },
   ],
 });
 
-// The Nov offer plan is index 3 — the one that carries the optional fields.
-const OFFER = 3;
+// The offer-shaped plan is index 2 — the one that carries the optional fields.
+const OFFER = 2;
 
 // ---- the baseline is accepted (so every rejection below is attributable) ----
 
 test('accepts the valid baseline and normalizes to camelCase', () => {
   const feed = parsePricesFeed(baseline(), KEYS);
   assert.notEqual(feed, null, 'valid baseline must not be rejected');
-  assert.equal(feed.plans.length, 4);
+  assert.equal(feed.plans.length, 3);
   const pass = feed.plans[0];
   assert.deepEqual(pass, {
     lookupKey: 'jt_trip_pass',
@@ -73,8 +74,8 @@ test('accepts the valid baseline and normalizes to camelCase', () => {
     offerEndsAt: null,
   });
   const offer = feed.plans[OFFER];
-  assert.equal(offer.amountCents, 5999, 'offer amount is the renewal');
-  assert.equal(offer.firstYearCents, 2999, 'discounted first year');
+  assert.equal(offer.amountCents, 9900, 'offer amount is the renewal');
+  assert.equal(offer.firstYearCents, 4999, 'discounted first year');
   assert.equal(offer.regularCents, 9900, 'struck regular annual');
   assert.equal(offer.offerEndsAt, '2026-11-30T23:59:59Z');
 });
