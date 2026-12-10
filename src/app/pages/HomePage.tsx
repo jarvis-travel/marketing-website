@@ -401,9 +401,10 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* The plans, with no amounts (JAR-4464). Amounts and the November offer live
-          on /pricing, which is moving to Stripe's live prices with the offer ending
-          on its own clock (JAR-4286). An amount mirrored here would outlive it. */}
+      {/* The plans, with no amounts (JAR-4464). Amounts come from /prices.json at
+          runtime (JAR-4286); the November Early Access offer was retired with
+          core's 2026-12-01 cutoff (JAR-4810, JAR-4812), so no offer is left to
+          mirror here. An amount typed here would outlive the price it copies. */}
       <section className="bg-white">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-20">
           <h2 className="text-3xl md:text-4xl font-bold text-gray-900 [text-wrap:balance] mb-4">

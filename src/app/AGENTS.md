@@ -27,7 +27,7 @@ happens.
 
 - All routes are defined in `PageRouter.tsx` at root (`/`) paths
 - Every marketing route wraps its page in `<MarketingLayout>` (provides Navigation + Footer)
-- `ScrollToTop` in `router/ScrollToTop.tsx` scrolls to top on route change — included in the root component tree
+- `ScrollToTop` in `router/ScrollToTop.tsx` lands a `#fragment` link on its element (JAR-4464) and otherwise scrolls to top on route change; included in the root component tree. A malformed escape falls back to top rather than throwing.
 - The catch-all `Route path="*"` redirects to `/`
 
 ### No auth
