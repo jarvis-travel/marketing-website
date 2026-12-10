@@ -35,7 +35,7 @@ try {
 if (!Array.isArray(canonical) || canonical.length < 3) {
   fail(
     `contracts/stripe-lookup-keys.json has ${Array.isArray(canonical) ? canonical.length : 0} lookup_keys (want >=3) — ` +
-      'the launch catalogue has three and the November annual makes four, so a shorter list means the published ' +
+      'the catalogue has three (Trip Pass, annual, monthly), so a shorter list means the published ' +
       'copy is truncated, which would let this guard pass vacuously.',
   );
 }

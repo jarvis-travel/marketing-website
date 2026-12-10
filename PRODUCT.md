@@ -29,7 +29,7 @@ Inferred from the codebase: visitors arrive on phones and desktops, usually part
 ## Capabilities and Constraints
 
 - Shipped features the site may describe: Jarvis-drafted trip plans; the Fatigue Index, with a lighter version of a packed day; a budget inside the plan; the trip map with the walking route; weather and flights inside the plan; the trip journal (notes, photos, receipts, places).
-- Prices come only from `src/app/data/pricing.ts`, which mirrors Stripe: Trip Pass for one trip, and Explore as one subscription with annual and monthly cadences. No invented tiers. The one offer is the Early Access price on Explore Annual (Brent, 2026-10-14, JAR-3180): the regular price struck through, the first-year price beside it, and what it renews at, all from Stripe.
+- Prices come only from `/prices.json` at runtime (core's amounts, cached on this site's own origin; JAR-4285/JAR-4286), validated before anything is rendered: Trip Pass for one trip, and Explore as one subscription with annual and monthly cadences. No invented tiers, and no typed fallback amount — if the feed cannot be read the page shows the plans without prices and says so. No promotional offer is shown: the November Early Access price ended with core's 2026-12-01 cutoff (JAR-4810), so Explore Annual is the regular annual price and its derived saving against monthly, and `lint:no-nov-offer` fails the build if any struck price, first-year line or end date returns.
 - JarvisTravel plans; it never sells or books travel. No booking language anywhere, enforced by `lint:plan-not-book`.
 - No absolute or forward-looking claims about data, enforced by `lint:absolute-claims`.
 - Start planning is the sign-up call to action (the label: JAR-3673). Every Start planning opens the app's sign-up, and Pricing's carry the plan the visitor picked; Pricing's "Sign in" link opens the app's sign-in (where each points: JAR-3180). `lint:pricing-ctas` enforces those destinations across the pricing page and the signup-CTA files it names (a hand-maintained list — a CTA in a new or shared file must be added to it), and fails a CTA reverted to the old label.
@@ -39,7 +39,7 @@ Inferred from the codebase: visitors arrive on phones and desktops, usually part
 - The name is "JarvisTravel", one word. The assistant is "Jarvis".
 - Voice follows the `jarvistravel-copy` skill: benefit first, plain speech, second person, short sentences, and every feature line landing on what the traveler gets. Approved anchor lines: "Your vacation should be a break, not a second job." "Enjoy Your Vacation." "Planning is hard. Jarvis does the heavy lifting."
 - Fatigue Index band words lead (chill, balanced, packed). Digits appear only where the 1 to 9 scale is explained, and the verb is "rate", never "score".
-- No em dashes, no emoji, no scarcity or urgency, and no disclaimer captions on images. One exception, Brent's: the Early Access price says "for a limited time" (JAR-3180).
+- No em dashes, no emoji, no scarcity or urgency, and no disclaimer captions on images.
 - Brand system: Meridian (palette, Inter, logo lockup) and the NINE marketing language already on the site.
 - Imagery: no recognisable faces, landmark and property rights checked, and every Unsplash photo carries its credit. App screenshots show the in-app photos, as the app does.
 
