@@ -288,7 +288,7 @@ export function HomePage() {
           <h2 className="text-3xl md:text-4xl font-bold text-gray-900 [text-wrap:balance] max-w-2xl mb-10">
             Whoever you&rsquo;re traveling with.
           </h2>
-          <ul className="grid md:grid-cols-3 gap-6">
+          <ul role="list" className="grid md:grid-cols-3 gap-6">
             {MOMENTS.map((moment) => (
               <li key={moment.name} className="bg-white border border-gray-200 rounded-[14px] p-6">
                 <h3 className="text-xl font-semibold text-gray-900 mb-2">{moment.name}</h3>
@@ -357,7 +357,7 @@ export function HomePage() {
           <h2 className="text-3xl md:text-4xl font-bold text-gray-900 [text-wrap:balance] mb-10">
             No catches.
           </h2>
-          <ul className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8 mb-12">
+          <ul role="list" className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8 mb-12">
             {PROMISES.map((promise) => (
               <li key={promise.name} className="border-t border-gray-300 pt-5">
                 <h3 className="text-lg font-semibold text-gray-900 mb-2">{promise.name}</h3>
@@ -376,7 +376,7 @@ export function HomePage() {
               ].map((column) => (
                 <div key={column.title}>
                   <h4 className="text-sm font-semibold text-gray-500 mb-3">{column.title}</h4>
-                  <ul className="space-y-2">
+                  <ul role="list" className="space-y-2">
                     {column.lines.map((line) => (
                       <li key={line} className="text-gray-700 leading-relaxed">
                         {line}
